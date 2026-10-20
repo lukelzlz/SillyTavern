@@ -1,10 +1,10 @@
 ---
 id: PROPOSAL-003
 title: SillyTavern 服务端 World Info 语义对齐分阶段契约规范 (Server-Side World Info Semantic Parity Contract)
-status: draft
+status: accepted
 author: Agent (文档架构员) & User
 date: 2026-10-20
-acceptedDate: pending
+acceptedDate: 2026-10-20
 branch: docs/worldinfo-parity-contract
 implementationBranch: feat/world-info-parity-phase1
 worktree: ../SillyTavern-worldinfo-parity

@@ -1,10 +1,10 @@
 ---
 id: ADR-003
 title: 服务端 World Info 语义等价性契约与分阶段接入架构
-status: draft
+status: accepted
 author: Agent (文档架构员) & User
 date: 2026-10-20
-acceptedDate: pending
+acceptedDate: 2026-10-20
 branch: docs/worldinfo-parity-contract
 implementationBranch: feat/world-info-parity-phase1
 worktree: ../SillyTavern-worldinfo-parity
