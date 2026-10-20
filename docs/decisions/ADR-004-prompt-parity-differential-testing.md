@@ -1,10 +1,10 @@
 ---
 id: ADR-004
 title: Prompt 组装等价性纯数据契约与离线黄金差分架构
-status: draft
+status: accepted
 author: Agent (文档架构员) & User
 date: 2026-10-20
-acceptedDate: pending
+acceptedDate: 2026-10-20
 branch: docs/prompt-parity-contract
 implementationBranch: feat/prompt-parity-phase1
 worktree: ../SillyTavern-prompt-parity
