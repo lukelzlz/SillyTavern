@@ -11,15 +11,59 @@ export class WebSocketBridge {
         this.userClients = new Map();
         /** @type {Map<string, { resolve: Function, timer: NodeJS.Timeout }>} interceptId -> resolver */
         this.pendingInterceptions = new Map();
+        /** @type {((req: import('http').IncomingMessage) => string|null)|null} Extension point for resolving user */
+        this.userIdResolver = null;
 
         this.#setupWss();
         this.#bindSessionEngine();
     }
 
+    /**
+     * Set a custom user resolver function.
+     * @param {((req: import('http').IncomingMessage) => string|null)|null} resolver
+     */
+    setUserIdResolver(resolver) {
+        if (typeof resolver === 'function' || resolver === null) {
+            this.userIdResolver = resolver;
+        }
+    }
+
+    /**
+     * Resolve userId from request using custom resolver, query params, headers, or default.
+     * @param {import('http').IncomingMessage} [request]
+     * @returns {string}
+     */
+    resolveUserId(request) {
+        if (typeof this.userIdResolver === 'function' && request) {
+            try {
+                const resolved = this.userIdResolver(request);
+                if (resolved) return String(resolved);
+            } catch (err) {
+                console.error('[WS Bridge] Error in userIdResolver:', err);
+            }
+        }
+
+        try {
+            if (request?.url) {
+                const url = new URL(request.url, `http://${request.headers?.host || 'localhost'}`);
+                const queryUser = url.searchParams.get('userId') || url.searchParams.get('user');
+                if (queryUser) return String(queryUser);
+            }
+            if (request?.headers) {
+                const headerUser = request.headers['x-user-id'];
+                if (headerUser) return String(headerUser);
+            }
+        } catch {
+            // ignore url parse errors
+        }
+
+        return 'default';
+    }
+
     #setupWss() {
         this.wss.on('connection', (ws, request) => {
-            // Default user association (can be expanded via auth tokens/cookies)
-            const userId = 'default';
+            // Extensible user association without enforcing unneeded auth
+            const userId = this.resolveUserId(request);
             ws.userId = userId;
             ws.isAlive = true;
 
@@ -48,12 +92,14 @@ export class WebSocketBridge {
                 }
             });
 
-            // Send initial handshake
+            // Send initial handshake with session summary and full snapshot
+            const session = sessionEngine.getSession(userId);
             ws.send(JSON.stringify({
                 type: 'handshake',
                 status: 'connected',
                 userId,
-                summary: sessionEngine.getSession(userId).getSummary(),
+                summary: session.getSummary(),
+                snapshot: session.getSnapshot(),
             }));
         });
 
@@ -71,9 +117,26 @@ export class WebSocketBridge {
     }
 
     #bindSessionEngine() {
-        // Forward session events to all connected clients for that user
-        sessionEngine.on('message:appended', ({ message, index, version }) => {
-            this.broadcastEvent('default', 'MESSAGE_RECEIVED', { message, index, version });
+        // Forward legacy events with raw scalar types for extension compatibility
+        sessionEngine.on('message:appended', ({ userId, index }) => {
+            this.broadcastEvent(userId || 'default', 'MESSAGE_RECEIVED', index);
+        });
+
+        sessionEngine.on('message:updated', ({ userId, index }) => {
+            this.broadcastEvent(userId || 'default', 'MESSAGE_EDITED', index);
+        });
+
+        sessionEngine.on('message:deleted', ({ userId, remainingCount }) => {
+            this.broadcastEvent(userId || 'default', 'MESSAGE_DELETED', remainingCount);
+        });
+
+        // Forward state mirror patch and snapshot events
+        sessionEngine.on('state:patch', ({ userId, patch }) => {
+            this.broadcastEvent(userId || 'default', 'state:patch', patch);
+        });
+
+        sessionEngine.on('state:snapshot', ({ userId, snapshot, version }) => {
+            this.broadcastEvent(userId || 'default', 'state:snapshot', { snapshot, version });
         });
     }
 
@@ -132,6 +195,9 @@ export class WebSocketBridge {
 
         try {
             switch (method) {
+                case 'getStateSnapshot':
+                    result = session.getSnapshot();
+                    break;
                 case 'syncFullState':
                     result = session.syncFullState(params);
                     break;
@@ -143,6 +209,15 @@ export class WebSocketBridge {
                     break;
                 case 'deleteMessage':
                     result = session.deleteMessage(params.index);
+                    break;
+                case 'spliceChat':
+                    result = session.spliceChat(params.start, params.deleteCount, params.items);
+                    break;
+                case 'updateMetadata':
+                    result = session.updateMetadata(params.updates);
+                    break;
+                case 'applyPatch':
+                    result = session.applyPatch(params.patch || params);
                     break;
                 case 'getSessionSummary':
                     result = session.getSummary();
